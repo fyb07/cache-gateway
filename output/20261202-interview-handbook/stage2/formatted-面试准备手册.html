@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="docx-page-size" content="A4">
+<title>字节后端面试准备手册：缓存一致性网关</title>
+<style>
+:root{
+  --ff-body: "SimSun", "宋体", serif;
+  --ff-heading: "SimHei", "黑体", sans-serif;
+  --ff-mono: "Consolas", "Courier New", monospace;
+
+  --fs-cover-title: 30pt;
+  --fs-cover-sub: 14pt;
+  --fs-cover-meta: 10.5pt;
+  --fs-h1: 18pt;
+  --fs-h2: 14pt;
+  --fs-body: 12pt;
+  --fs-table: 10.5pt;
+  --fs-small: 10pt;
+  --fs-toc: 11.5pt;
+
+  --lh-body: 1.75;
+  --lh-heading: 1.4;
+  --fw-bold: 700;
+  --fw-normal: 400;
+
+  --color-primary: #1f3a5f;
+  --color-text: #1a1a1a;
+  --color-muted: #5c5c5c;
+  --color-border: #c9c9c9;
+  --color-rule: #8c9aab;
+  --color-bg-soft: #f2f4f7;
+
+  --spacing-paragraph: 0.55em;
+  --spacing-section: 1.6em;
+  --spacing-h2: 1.1em;
+  --margin-page: 2.4cm;
+  --page-content-width: 15.6cm;
+}
+
+@page{
+  margin: var(--margin-page);
+  @bottom-center{ content: counter(page); }
+}
+@page cover{
+  @bottom-center{ content: none; }
+}
+section[role="cover"]{ page: cover; }
+
+body{
+  max-width: var(--page-content-width);
+  margin-left: auto;
+  margin-right: auto;
+  font-family: var(--ff-body);
+  font-size: var(--fs-body);
+  color: var(--color-text);
+  line-height: var(--lh-body);
+}
+
+/* 封面 */
+.cover-kicker{
+  text-align: center;
+  font-family: var(--ff-heading);
+  font-size: var(--fs-cover-meta);
+  color: var(--color-muted);
+  letter-spacing: 0.22em;
+  margin-top: 6.2cm;
+  margin-bottom: 0.8cm;
+  text-indent: 0;
+}
+.cover-title{
+  text-align: center;
+  font-family: var(--ff-heading);
+  font-size: var(--fs-cover-title);
+  font-weight: var(--fw-bold);
+  color: var(--color-primary);
+  line-height: var(--lh-heading);
+  margin: 0 0 0.5cm 0;
+  text-indent: 0;
+}
+.cover-sub{
+  text-align: center;
+  font-family: var(--ff-heading);
+  font-size: var(--fs-cover-sub);
+  color: var(--color-text);
+  margin: 0 0 3.6cm 0;
+  text-indent: 0;
+}
+.cover-meta{
+  text-align: center;
+  font-size: var(--fs-cover-meta);
+  color: var(--color-muted);
+  line-height: 2;
+  margin: 0;
+  text-indent: 0;
+}
+
+/* 目录 */
+.toc-title{
+  font-family: var(--ff-heading);
+  font-size: var(--fs-h1);
+  font-weight: var(--fw-bold);
+  color: var(--color-primary);
+  text-align: left;
+  margin: 0 0 0.6cm 0;
+  text-indent: 0;
+}
+.toc-list, .toc-list ol{
+  list-style: none;
+  padding-left: 0;
+  margin: 0;
+}
+.toc-list > li{
+  font-size: var(--fs-toc);
+  margin-bottom: 0.34em;
+  text-indent: 0;
+  text-align: left;
+}
+.toc-list > li > a{
+  font-family: var(--ff-heading);
+  font-weight: var(--fw-bold);
+  color: var(--color-primary);
+  text-decoration: none;
+}
+.toc-list ol{
+  margin-top: 0.24em;
+  margin-bottom: 0.5em;
+}
+.toc-list ol > li{
+  font-size: var(--fs-small);
+  color: var(--color-muted);
+  margin-bottom: 0.2em;
+  padding-left: 1.6em;
+  text-indent: 0;
+  text-align: left;
+}
+.toc-list ol > li > a{
+  color: var(--color-muted);
+  text-decoration: none;
+}
+
+/* 正文 */
+section[role="body"] h1{
+  font-family: var(--ff-heading);
+  font-size: var(--fs-h1);
+  font-weight: var(--fw-bold);
+  color: var(--color-primary);
+  line-height: var(--lh-heading);
+  text-align: left;
+  margin: var(--spacing-section) 0 0.5em 0;
+  text-indent: 0;
+}
+section[role="body"] h2{
+  font-family: var(--ff-heading);
+  font-size: var(--fs-h2);
+  font-weight: var(--fw-bold);
+  color: var(--color-text);
+  line-height: var(--lh-heading);
+  text-align: left;
+  margin: var(--spacing-h2) 0 0.32em 0;
+  text-indent: 0;
+}
+section[role="body"] p{
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  text-align: justify;
+  text-indent: 2em;
+  margin: 0 0 var(--spacing-paragraph) 0;
+}
+section[role="body"] p.lead{
+  text-indent: 2em;
+  color: var(--color-muted);
+  font-size: var(--fs-small);
+}
+section[role="body"] p.tag{
+  text-indent: 0;
+  font-family: var(--ff-heading);
+  font-size: var(--fs-small);
+  color: var(--color-primary);
+  margin-bottom: 0.2em;
+}
+section[role="body"] ol,
+section[role="body"] ul{
+  margin: 0 0 var(--spacing-paragraph) 0;
+  padding-left: 2.4em;
+  font-size: var(--fs-body);
+  text-align: justify;
+}
+section[role="body"] li{
+  margin-bottom: 0.22em;
+  text-indent: 0;
+}
+table{
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-table);
+  margin: 0.3em 0 0.8em 0;
+}
+th{
+  background: var(--color-bg-soft);
+  font-family: var(--ff-heading);
+  font-weight: var(--fw-bold);
+  color: var(--color-primary);
+  text-align: left;
+  padding: 4pt 6pt;
+  border: 0.5pt solid var(--color-border);
+  text-indent: 0;
+}
+td{
+  padding: 4pt 6pt;
+  border: 0.5pt solid var(--color-border);
+  text-align: left;
+  vertical-align: top;
+  text-indent: 0;
+}
+</style>
+</head>
+<body>
+
+<section role="cover">
+  <p class="cover-kicker">个人项目 · 面试准备</p>
+  <p class="cover-title">字节后端面试准备手册</p>
+  <p class="cover-sub">缓存一致性网关 · 三层追问与口述原话</p>
+  <p class="cover-meta">
+    共 12 个高频追问 · 6 项未做事项<br>
+    数据来源：本机 MySQL 8.4 + Redis 实测<br>
+    2026 年 12 月
+  </p>
+</section>
+
+<section role="cover">
+<nav class="doc-toc" aria-label="文档目录">
+  <p class="toc-title">目录</p>
+  <ol class="toc-list">
+    <li><a href="#section-1">一、项目一页纸速览</a>
+      <ol>
+        <li><a href="#section-1-1">项目定义</a></li>
+        <li><a href="#section-1-2">关键数字</a></li>
+        <li><a href="#section-1-3">另外两组数据</a></li>
+        <li><a href="#section-1-4">必须先讲的三个前提</a></li>
+      </ol>
+    </li>
+    <li><a href="#section-2">二、第一层：你说你做了什么</a>
+      <ol>
+        <li><a href="#section-2-1">Q1 为什么需要三级缓存</a></li>
+        <li><a href="#section-2-2">Q2 为什么用 Caffeine</a></li>
+        <li><a href="#section-2-3">Q3 maximumSize 怎么来的</a></li>
+      </ol>
+    </li>
+    <li><a href="#section-3">三、第二层：你怎么保证不出错</a>
+      <ol>
+        <li><a href="#section-3-1">Q4 先删缓存还是先更库</a></li>
+        <li><a href="#section-3-2">Q5 只删 Redis 为什么不够</a></li>
+        <li><a href="#section-3-3">Q6 Pub/Sub 丢消息怎么办</a></li>
+        <li><a href="#section-3-4">Q7 丢了你怎么知道</a></li>
+        <li><a href="#section-3-5">Q8 击穿、穿透、雪崩</a></li>
+      </ol>
+    </li>
+    <li><a href="#section-4">四、第三层：出事了你怎么办</a>
+      <ol>
+        <li><a href="#section-4-1">Q9 Redis 挂了会怎样</a></li>
+        <li><a href="#section-4-2">Q10 讲一次排查经历</a></li>
+        <li><a href="#section-4-3">Q11 到多少 QPS 会崩</a></li>
+        <li><a href="#section-4-4">Q12 重做会哪里不一样</a></li>
+      </ol>
+    </li>
+    <li><a href="#section-5">五、与工业级方案的差距</a>
+      <ol>
+        <li><a href="#section-5-1">差距一：只有推没有拉</a></li>
+        <li><a href="#section-5-2">差距二：没有提前刷新</a></li>
+        <li><a href="#section-5-3">差距三：single-flight 只在单 JVM</a></li>
+        <li><a href="#section-5-4">没有差距的部分</a></li>
+      </ol>
+    </li>
+    <li><a href="#section-6">六、不能说满的六件事</a></li>
+    <li><a href="#section-7">七、五分钟自检</a></li>
+  </ol>
+</nav>
+</section>
+
+<section role="body" data-page-restart="1">
+
+<h1 id="section-1">一、项目一页纸速览</h1>
+
+<p>面试前三十秒要能说清的东西，全在这一页。所有数字都能追到实验记录里的具体一次压测。</p>
+
+<h2 id="section-1-1">（一）项目定义</h2>
+
+<p>知识库读服务的三级缓存网关：L1 本地（Caffeine）→ L2 Redis → MySQL，带失效广播、并发回源合并、降级与故障注入。解决的是读多写少场景下「每次读都要一次网络往返」和「多实例本地缓存互相不可见」两个问题。</p>
+
+<h2 id="section-1-2">（二）关键数字</h2>
+
+<table>
+  <thead>
+    <tr><th>维度</th><th>无缓存</th><th>有缓存</th><th>变化</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>QPS（400 VU，MySQL）</td><td>45,774</td><td>70,945</td><td>+55.0%</td></tr>
+    <tr><td>平均延迟</td><td>4.64ms</td><td>3.39ms</td><td>−27.0%</td></tr>
+    <tr><td>P50</td><td>3.81ms</td><td>2.81ms</td><td>−26.2%</td></tr>
+    <tr><td>P95</td><td>11.97ms</td><td>7.88ms</td><td>−34.2%</td></tr>
+    <tr><td>DB 回源次数</td><td>3,204,259</td><td>5,000</td><td>−99.84%</td></tr>
+    <tr><td>L1 命中率</td><td>—</td><td>99.3%</td><td>—</td></tr>
+    <tr><td>错误率</td><td>0.00%</td><td>0.00%</td><td>—</td></tr>
+  </tbody>
+</table>
+
+<h2 id="section-1-3">（三）另外两组数据</h2>
+
+<table>
+  <thead>
+    <tr><th>实验</th><th>结果</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>一致性窗口（双实例）</td><td>有广播 0.83ms（服务端埋点），关广播退化到 10,006.98ms</td></tr>
+    <tr><td>击穿（flush 后 DB 峰值）</td><td>single-flight 开 433.9，关 597.2，只差 1.38 倍</td></tr>
+    <tr><td>对照组（同代码跑 H2 内存库）</td><td>QPS 只提升 3.0%</td></tr>
+  </tbody>
+</table>
+
+<h2 id="section-1-4">（四）必须先讲的三个前提</h2>
+
+<ol>
+  <li>连接池故意压到 16。生产里 DB 连接永远稀缺，缓存的价值就是把 16 个连接的压力卸掉；池子开到 200，DB 永不排队，测不出收益。</li>
+  <li>70,945 QPS 是压测机 CPU 的上限（k6 与被测服务同机），不是服务上限。</li>
+  <li>L2 命中率只有 0.6%，因为 5000 条全被 L1 装下了，L2 的价值要等数据量超出 L1 容量或多实例才体现。</li>
+</ol>
+
+<h1 id="section-2">二、第一层：你说你做了什么</h1>
+
+<p>这一层的题只考一件事——你说的是不是自己做的。</p>
+
+<h2 id="section-2-1">（一）Q1 为什么需要三级缓存，只用 Redis 不行吗</h2>
+
+<p>只用 Redis 的问题是：每次读都要一次网络往返，P99 被 Redis 的 RT 锁死（同机房 0.3 到 1ms，跨可用区更高），而这条路径上的业务代码什么都没干。三级缓存要解决的是让绝大多数读连 Redis 都不用碰。</p>
+
+<p class="tag">原话</p>
+<p>「实测读占比接近 100%，压测是纯读，生产我按 95% 估。加 L1 之后 99.3% 的请求在进程内返回，只有 0.6% 落到 Redis。结果是 QPS 从 45,774 到 70,945，提升 55%，P95 从 11.97ms 降到 7.88ms。代价是引入了一致性问题——多实例的 L1 互相不可见，所以 L1 必须配失效广播，否则就是拿正确性换性能。」</p>
+
+<h2 id="section-2-2">（二）Q2 为什么 L1 用 Caffeine</h2>
+
+<p>自己写 Map 没有淘汰、没有 TTL，内存必炸，并发下还要自己处理可见性，直接排除。Guava Cache 能用，但淘汰是 LRU 的近似；热点分布偏斜时（我的场景是 80% 流量打前 50 个 key），Caffeine 的 W-TinyLFU 用频率草图挡住「扫一遍全表」这类一次性流量，防止把真正的热点挤出去。Caffeine 还自带 recordStats，一行拿到命中率，压测时救命。</p>
+
+<p class="tag">原话</p>
+<p>「我选 Caffeine 是基于算法特性和生态，没有做 Caffeine 和 Guava 的 A/B 实测。没测过的我不装测过。」</p>
+
+<h2 id="section-2-3">（三）Q3 maximumSize 设 20,000 是怎么来的</h2>
+
+<p>推算不是拍的：单条实测约 0.6KB，按最坏情况 2KB 预留，20,000 乘 2KB 等于 40MB，这是 L1 的内存上限；5000 条全量只需约 10MB，20,000 是给数据涨到两万条留的余量。</p>
+
+<p class="tag">原话</p>
+<p>「关键点是 L1 在堆内，实例一多就是 N 乘 40MB。10 个实例就是 400MB 堆开销，必须按堆预算反推，不能照抄。」</p>
+
+<h1 id="section-3">三、第二层：你怎么保证不出错</h1>
+
+<p>这一层考的是你有没有想过「会怎么错」。</p>
+
+<h2 id="section-3-1">（一）Q4 先删缓存还是先更库</h2>
+
+<p>先更库，后删缓存，也就是 Cache-Aside。反过来「先删缓存再更库」的致命问题是：删完缓存到写完库之间有个窗口，这期间来的读发现缓存空了，会回源读到旧值并回填，脏数据一直活到 TTL 到期。代价是删除失败时仍然会脏，靠 TTL 兜底；而且下一次读必然回源一次，这是必须付的成本。</p>
+
+<p>为什么是删除而不是更新：更新缓存在并发写下会互相覆盖，两个写按不同顺序更新，缓存里可能留下旧值，写多读少时还白算一遍。</p>
+
+<h2 id="section-3-2">（二）Q5 多实例下只删 Redis 为什么不够</h2>
+
+<p>因为每个实例的 L1 是进程内的。删 Redis 只能让「下一次读 Redis」失效，别的实例 L1 里那份旧值还在，会继续返回旧数据，直到它的 TTL 到期。所以写路径是三步：更库、删 Redis、广播失效，各实例清自己的 L1。</p>
+
+<p class="tag">原话</p>
+<p>「这个我做过对照实验。关闭广播后，不一致窗口从 0.83ms 精确退化到 10,006.98ms，正好等于 L1 的 TTL 10 秒。这组数据就是『只删 Redis 不够』的直接证据。」</p>
+
+<h2 id="section-3-3">（三）Q6 Pub/Sub 丢消息怎么办</h2>
+
+<p>先承认事实：Redis Pub/Sub 是至多一次投递，没有 ACK、没有重放，订阅方断线期间的消息直接丢。三层兜底：第一，L1 的 TTL 远小于 L2 的 TTL（10 秒对 300 秒），广播全丢最坏 10 秒自愈；第二，监控失效消息接收量与写请求数的比值，持续偏低说明有实例没收到，我把它做进了运维统计接口；第三，真要强一致就换方案，订阅 binlog 或者用 Redis Streams，有消费位点和重放。</p>
+
+<p class="tag">原话</p>
+<p>「敢用 Pub/Sub 不是因为它可靠，是因为架构不依赖它可靠。但 TTL 兜底是降级方案，不是正解。工业级做法是推拉结合——pub/sub 保证低延迟，MQ 加消费位点保证不漏、能重放，layering-cache 就是这么做的。我没做拉模式，因为是单机双实例验证，上生产必须补。」</p>
+
+<h2 id="section-3-4">（四）Q7 广播消息丢了你怎么知道</h2>
+
+<p>看两个数。一是失效消息接收量除以写请求数，正常接近 1，掉到 0.9 以下说明有实例掉线或消息丢。二是失效传播延迟，我让消息体带上发布时刻，订阅方算差值，均值 0.83ms，最大 25ms（首条含连接预热）；这个值突然涨到几十毫秒，说明 Redis 或网络在抖。</p>
+
+<p class="tag">原话</p>
+<p>「这两个都是埋点，不是靠肉眼猜。」</p>
+
+<h2 id="section-3-5">（五）Q8 击穿、穿透、雪崩各做了什么</h2>
+
+<table>
+  <thead>
+    <tr><th>问题</th><th>做法</th><th>实测或状态</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>击穿</td><td>single-flight，同 key 只放行一个线程，其余等待 200ms 超时后自己回源兜底</td><td>flush 后 DB 峰值 433.9 对 597.2，只差 1.38 倍</td></tr>
+    <tr><td>穿透</td><td>空值缓存，写空值哨兵，TTL 60 秒</td><td>已实现，未单独压测</td></tr>
+    <tr><td>雪崩</td><td>没做</td><td>只写了文档</td></tr>
+  </tbody>
+</table>
+
+<p>关于那 1.38 倍，必须主动解释：击穿伤害等于并发数乘 DB 单次耗时。本机 MySQL 单条 0.2ms，50 个 key 在 1ms 内就被填回 L1，窗口太短，single-flight 来不及发挥。DB 越慢收益越大，想验证得给 DB 加 100ms 慢查询，而不是加并发。</p>
+
+<p>关于雪崩没做，坦白说：正确做法是 TTL 加随机抖动，比如 300 秒正负 10%。没做是因为这 5000 条全在 L1、不存在同时过期，但生产上必须做，这是我知道但没补的债。</p>
+
+<p>再补一层：比随机抖动更根本的解法是 refresh-ahead 提前刷新——快过期时异步刷，让请求永远打热数据，根本不产生击穿窗口。jetcache 的自动刷新还保证集群内刷新任务全局唯一，不会多台实例同时刷同一个 key。我的实现是「过期后同步加载」，所以每次过期都要吃一次 P99 毛刺，这也是 E3 收益只有 1.38 倍的深层原因，不只是 DB 快。</p>
+
+<h1 id="section-4">四、第三层：出事了你怎么办</h1>
+
+<p>这一层考的是你跑没跑过、有没有被现实打过脸。</p>
+
+<h2 id="section-4-1">（一）Q9 Redis 挂了会怎样</h2>
+
+<p>读路径和写路径都包了异常捕获，失败计数单独统计，然后降级直连 DB。启动时如果 Redis 不可用，不阻断应用启动，后台每 5 秒重试订阅。这里踩过坑：订阅容器手动 new 出来必须自己调初始化方法，否则一启动就抛 IllegalStateException。</p>
+
+<p>实测：用运维接口模拟 Redis 整体不可用，20 并发读全部 200，零 5xx，回源计数从 0 涨到 20，确认全部打到 DB，降级计数正常。</p>
+
+<p class="tag">原话（必须说边界）</p>
+<p>「我只验证了功能不挂，没做 400 并发下的长时间压测。真实风险是降级瞬间 DB 被打穿——16 个连接的池子撑不住 400 并发。所以生产上正确的下一步不是继续扩缓存，而是在降级入口加本地限流。这点我没做。」</p>
+
+<h2 id="section-4-2">（二）Q10 讲一次你排查过的线上问题</h2>
+
+<p>这一题必须自己写，别人编的会在追问里当场穿帮。可用素材有两个：一是缓存击穿实验第一次测出 DB 回源是 0，排查发现只清了 L1、L2 还有数据；二是压测工具报 100% 请求失败，但服务端全是 200，最后定位到工具的失败判定语义。</p>
+
+<p>固定结构：现象、看哪个指标、怎么排除、根因、修复、怎么验证修好了。要说清时间点和数字，不要泛泛而谈。</p>
+
+<h2 id="section-4-3">（三）Q11 到多少 QPS 会崩，崩在哪</h2>
+
+<p>按实测和推算，三个排队点会依次到顶。</p>
+
+<table>
+  <thead>
+    <tr><th>顺序</th><th>瓶颈</th><th>依据</th><th>扩容手段</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>1</td><td>Tomcat 线程池 200</td><td>配置里最大线程 200，400 VU 时已在排队</td><td>加实例，不是加线程</td></tr>
+    <tr><td>2</td><td>DB 连接池 16</td><td>故意设小，回源超过 16 就排队，连接超时 2 秒</td><td>加只读从库，或提池子但会打穿 DB</td></tr>
+    <tr><td>3</td><td>L1 内存 40MB 上限</td><td>超过两万条开始淘汰，命中率下降，回源上升</td><td>按 key 分片到多实例</td></tr>
+  </tbody>
+</table>
+
+<p class="tag">原话</p>
+<p>「实测天花板 70,945 是压测机 CPU 的上限，不是服务上限。要测真实容量必须用独立压测机。」</p>
+
+<h2 id="section-4-4">（四）Q12 让你重做，哪里会不一样</h2>
+
+<p>按重要性排三件。第一，先做监控和基线，再写业务代码——第一版没有缓存总开关，测不出无缓存的基线，被迫回头加开关并重跑一轮，没有分母的话所有提升数字都是空话。第二，先确认瓶颈在哪——一开始用 H2 内存库压测，缓存只提升 3%，差点得出「缓存没用」的错误结论，换成 MySQL 后同样代码提升 55%，优化之前先量。第三，压测工具要先验证——工具的失败判定在服务端全 200 的情况下报 100% 失败，白折腾半小时才改成自建指标。</p>
+
+<h1 id="section-5">五、与工业级方案的差距</h1>
+
+<p>对标对象是 JetCache（阿里官方，5,609 星）和 layering-cache（979 星，定位「为监控而生的分布式多级缓存框架」）。结论：我的实现是能跑通的最小闭环，缺三块工业级设计。</p>
+
+<h2 id="section-5-1">（一）差距一：失效只有推，没有拉</h2>
+
+<p>我的实现只有 Redis Pub/Sub；layering-cache 是推（pub/sub）加拉（MQ 加消费位点），消息丢了能重放到漏掉那一条。差距的本质是：Pub/Sub 是至多一次，MQ 加位点是至少一次；我用 TTL 把「不可靠」变成了「有界的不可靠」，这是降级方案，不是正解。</p>
+
+<h2 id="section-5-2">（二）差距二：没有提前刷新</h2>
+
+<p>我的缓存是到期后删、下次请求同步回源，所以每次过期都有一次未命中惩罚。JetCache 的自动刷新是到期前异步刷新，且集群内全局唯一；layering-cache 是命中时发现二级缓存将过期就开异步线程刷。这解释了击穿实验里 single-flight 只带来 1.38 倍收益——我的缓存根本没有稳定的刷新窗口，击穿只发生在冷启动那一瞬。</p>
+
+<h2 id="section-5-3">（三）差距三：single-flight 只在单 JVM 内合并</h2>
+
+<p>我用并发哈希表加 CompletableFuture，只在当前进程内合并。三个实例上同一个 key 同时未命中，会回源三次而不是一次。要跨实例合并得加分布式锁，JetCache 提供 tryLockAndRun。压测是单实例，所以这个缺陷没暴露。</p>
+
+<h2 id="section-5-4">（四）没有差距的部分</h2>
+
+<p>空值缓存防穿透、命中率与回源与传播延迟埋点、Redis 不可用降级，这三块思路和两个框架一致。一致性窗口量化（0.83ms 对 10,006.98ms）这两个框架的文档里都没给，这是独有的数据。</p>
+
+<h1 id="section-6">六、不能说满的六件事</h1>
+
+<p>面试官不怕你没做，怕你吹。以下六件都没做，被问就直接说没做，并说出正解。</p>
+
+<table>
+  <thead>
+    <tr><th>没做的</th><th>正解</th><th>出处</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>雪崩防护（TTL 抖动）</td><td>TTL 加正负 10% 随机</td><td>layering-cache</td></tr>
+    <tr><td>refresh-ahead 提前刷新</td><td>快过期异步刷，集群内全局唯一</td><td>JetCache</td></tr>
+    <tr><td>推拉结合的失效补偿</td><td>Pub/Sub 加 MQ 与消费位点重放</td><td>layering-cache</td></tr>
+    <tr><td>跨 JVM 的 single-flight</td><td>分布式锁或 tryLockAndRun</td><td>JetCache</td></tr>
+    <tr><td>400 并发下的降级压测</td><td>降级入口加本地限流</td><td>自定</td></tr>
+    <tr><td>Caffeine 与 Guava 命中率对比</td><td>同分布下压测对比</td><td>自定</td></tr>
+  </tbody>
+</table>
+
+<p>三个会让你挂掉的回答：一是「用了 Redis 因为 Redis 快」，没有任何取舍等于没设计；二是「QPS 大概几千吧」，数字说不清来源等于没测；三是「没遇到过问题」，等于没跑过。还有一个更隐蔽的——把没做的事说成做了。</p>
+
+<h1 id="section-7">七、五分钟自检</h1>
+
+<p>面试前一晚过一遍，任何一条卡住就回去补。</p>
+
+<ol>
+  <li>能不看文档画出三级缓存的读路径和写路径。</li>
+  <li>能说出四个决策各自的代价：先更库后删、删不更新、TTL 差、single-flight 超时。</li>
+  <li>能报出关键数字：45,774 到 70,945，P95 从 11.97 到 7.88ms，回源降 99.84%，0.83ms 对 10,006.98ms。</li>
+  <li>能讲一个真实的排查过程，也就是 Q10，必须自己写。</li>
+  <li>能说出方案崩溃的边界条件：线程池、连接池、L1 内存。</li>
+  <li>能坦白六件没做的事，并说出正确做法。</li>
+  <li>简历上每个数字都能追到某次实验记录。</li>
+</ol>
+
+</section>
+
+</body>
+</html>

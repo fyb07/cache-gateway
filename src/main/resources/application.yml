@@ -1,0 +1,52 @@
+server:
+  # 本机 8080 被 ApplicationWebServer.exe 占用，默认改用 8090
+  port: 8090
+  tomcat:
+    threads:
+      max: 200
+      min-spare: 50
+
+spring:
+  application:
+    name: cache-gateway
+  datasource:
+    # 默认 H2 内存库，零依赖启动；压测前建议换成 MySQL，否则 DB 耗时不可信
+    url: jdbc:h2:mem:kb;MODE=MySQL;DB_CLOSE_DELAY=-1
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+    hikari:
+      maximum-pool-size: 32
+      minimum-idle: 8
+  sql:
+    init:
+      mode: always
+  data:
+    redis:
+      host: 127.0.0.1
+      port: 6379
+      timeout: 50ms
+      connect-timeout: 200ms
+      lettuce:
+        pool:
+          max-active: 64
+          max-idle: 32
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics,prometheus
+  endpoint:
+    health:
+      show-details: always
+  metrics:
+    tags:
+      application: cache-gateway
+
+logging:
+  charset:
+    console: UTF-8
+    file: UTF-8
+  level:
+    com.musk.cache: info
